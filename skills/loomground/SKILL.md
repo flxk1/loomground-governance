@@ -1,6 +1,6 @@
 ---
 name: loomground
-description: Express an AI-governance requirement as a verified Loomground policy-graph patch. Use when the user wants to encode a governance rule (human oversight, reservation, prohibition, separation of duty / quorum, redress or contestation, delegation, disclosure obligation) as a .lg patch; validate or fix an existing patch; or judge whether a requirement is expressible in Loomground versus belonging to a host. The procedure drafts the patch, applies the litmus to classify each requirement as expressible, policy, or host, validates the result against the schemas and the bundled validation engine, and reports what the patch governs and what was handed off to a host. Triggers on "express this as Loomground", "write a .lg patch", "is this governable in Loomground", "validate this patch", "governance as a policy graph".
+description: Express an AI-governance requirement as a verified Loomground policy-graph patch. Use when the user wants to encode a governance rule (human oversight, reservation, prohibition, separation of duty / quorum, redress or contestation, delegation, disclosure obligation) as a .lg patch; validate or fix an existing patch; or judge whether a requirement is expressible in Loomground versus belonging to a host. The procedure drafts the patch, applies the litmus to classify each requirement as expressible, policy, or host, validates the result against the schemas and the bundled validation engine, and reports what the patch governs and what was handed off to a host. Triggers on "express this as Loomground", "write a .lg patch", "is this governable in Loomground", "validate this patch", "governance as a policy graph". Not for legal advice, and not for enforcing a patch at run time, which is a host's job.
 allowed-tools: solver_evaluate solver_verify
 governance:
   grade: L1
@@ -59,7 +59,7 @@ Declare nodes, then wire cords. Use only declarations that survived Step 1 as
 ```
 actor  bot
 human  dpo  role dpo
-gate   decide  risk high  grant bot
+gate   decide  grant bot
 reserve automated_decision by dpo when risk >= high
 redress automated_decision by appeals overturn within 30d
 cord bot    -> decide
@@ -67,13 +67,30 @@ cord decide -> master
 ```
 Keep it forward-only: one master, acyclic pipes, every gate on a path to the master.
 
+`risk <level>` on a gate is a floor, not a label: it raises the effective risk of
+every token that passes the gate to at least that level. With `gate decide risk high`
+the guard `when risk >= high` holds for every token, so a low-risk decision is
+reserved too. Put a floor on a gate only when everything passing it is meant to be
+treated at that level; to reserve only the risky cases, leave the gate without a
+floor and let the guard read the token's own risk.
+
 ## Step 3 — Validate (the bundled engine is the checker)
 Primary path: call `solver_evaluate` with
 `{"patch_lg": "<the .lg text>", "transport_json": {"activations": [...]}}`
 (`transport_json` optional). An ill-formed patch comes back as an `ok: false`
 envelope naming the parse/apply reason; a well-formed one returns `status`, the
-accepted / undecided / rejected sets, and the trace. To re-check a produced
-reasoning result, call `solver_verify` with
+accepted / undecided / rejected sets, and the trace. Each activation is
+`{"actor": "bot", "source": "decide", "token": {"id": "t1", "kind": "automated_decision", "risk": "low", "party": "bot", "provenance": ["bot"]}}`;
+a token missing a field or with `provenance` not a list is listed under
+`rejected` as `invalid`.
+
+Well-formed is not the same as doing what the user asked. Before you report what
+a patch governs, send at least two activations for each guard with a threshold:
+one below it and one at or above it, and read the verdict for each. A guard that
+gives the same verdict on both sides (for example because of a gate floor) is
+not the rule the user described; fix the patch or say so.
+
+To re-check a produced reasoning result, call `solver_verify` with
 `{"request_json": <reasoning.interop 1.0 request>}`.
 
 Shell fallback: write the patch to a file and run `python3 validate.py PATCH.lg`. It uses the
@@ -86,6 +103,7 @@ engine is unavailable, validate the patch structurally against
 
 ## Step 4 — Report
 Give the user: (a) the validated `.lg` patch; (b) **what it governs** (the
-verdicts/obligations it declares); (c) the **host hand-offs** — the host/policy
+verdicts/obligations it declares), stated from the verdicts the test
+activations of Step 3 returned, not from reading the patch alone; (c) the **host hand-offs** — the host/policy
 requirements from Step 1 that the language deliberately does not express. Never
 claim the patch satisfies a legal obligation; it expresses a measure.
